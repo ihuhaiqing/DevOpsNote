@@ -1,57 +1,125 @@
-统计文件中行数相同的数量
+# 常用 Shell 命令
+
+以下命令以 Linux 环境为例。执行前请根据实际主机名、端口和路径替换示例值。
+
+## 文本处理
+
+### 统计重复行及出现次数
+
+先排序，再合并连续的相同行。可以使用管道继续筛选出现次数最多的结果：
 
 ```shell
-sort app.log | uniq -c | sort -r -n 
+sort app.log | uniq -c | sort -nr
 ```
 
-查看当前系统 80 端口 tcp 连接数
+只查看前 10 个重复项：
 
 ```shell
-netstat -nt | awk '{print $4}' | sort | uniq -c | awk '{if($2=="172.16.1.52:80") print $1}'
+sort app.log | uniq -c | sort -nr | head -10
 ```
 
-同步远程文件
+## 网络连接
+
+### 查看 TCP 端口连接数
+
+统计到本机 80 端口的 TCP 连接数：
 
 ```shell
-rsync -auvrtzopgP --progress -e "ssh -p 2222" devuser@218.17.56.50:/mntdisk/baipao/template/ /data/baipao/template/
+ss -nt state established '( dport = :80 )' | tail -n +2 | wc -l
 ```
 
-查看占用 CPU 前10的进程
+统计到本机各端口的 ESTABLISHED 连接数：
 
 ```shell
-ps aux --sort=-pcpu | head -10
+ss -Hnt state established | awk '{print $4}' | awk -F '[: ]' '{print $NF}' | sort | uniq -c | sort -nr
 ```
 
-批量查看进程及对应的端口号
+> 旧版系统可使用 `netstat -nt | grep ':80 '`，部分系统的输出格式可能不同。
+
+### 查看监听端口
+
+查看所有正在监听的 TCP 端口及对应进程：
 
 ```shell
+ss -lntp
+```
+
+查看指定端口是否被占用：
+
+```shell
+ss -lntp 'sport = :8080'
+lsof -iTCP:8080 -sTCP:LISTEN
+```
+
+### 按本地地址或端口筛选连接
+
+以下示例中的地址和端口请替换为实际值：
+
+```shell
+ss -ntp src 192.168.119.103:80
+ss -ntp dst 192.168.119.113:443
+```
+
+查看所有到达指定远端地址的连接：
+
+```shell
+ss -ntp dst 192.168.119.113
+```
+
+### 批量查看监听进程及端口
+
+适用于需要快速定位监听端口对应进程的场景：
+
+```bash
 #!/bin/bash
 
-P_IDS=`netstat -ntlp | grep tcp | awk '{print $7}' | awk -F '/' '{print $1}' | grep -v '-' | sort | uniq`
-
-for P_ID in ${P_IDS}
-do
-    echo -e '\n'
-    ps -ef | grep "${P_ID}" | grep -v grep
-    netstat -nltp | grep "${P_ID}" | grep -v grep
+ss -lntp | awk 'NR > 1 {print $NF}' \
+  | sed -n 's/.*pid=\([0-9]\+\).*/\1/p' \
+  | sort -nu |
+while read -r pid; do
+    echo
+    ps -fp "$pid"
+    ss -lntp | grep "pid=$pid,"
 done
 ```
 
-查看被占用的端口号
+## 文件传输
 
-```
-lsof -i :8080
+### 同步远程目录
+
+使用 SSH 自定义端口同步远程目录：
+
+```shell
+rsync -avzP --progress \
+  -e "ssh -p 2222" \
+  devuser@192.0.2.10:/srv/template/ \
+  /data/template/
 ```
 
-匹配本地地址和端口号
+- 源路径末尾的 `/` 表示同步目录内容，不包含目录本身。
+- 目标路径末尾的 `/` 表示同步到该目录下。
+- 同步前建议先使用 `--dry-run` 检查将要执行的变更：
 
-```
-ss src 192.168.119.103:80
+```shell
+rsync -avzP --dry-run \
+  -e "ssh -p 2222" \
+  devuser@192.0.2.10:/srv/template/ \
+  /data/template/
 ```
 
-匹配远程地址和端口号
+## 进程管理
 
+### 查看 CPU 占用最高的进程
+
+查看占用 CPU 前 10 的进程：
+
+```shell
+ps -eo pid,pcpu,pmem,user,stat,comm --sort=-pcpu | head -11
 ```
-ss dst 192.168.119.113:443
+
+查看占用内存最高的进程：
+
+```shell
+ps -eo pid,pcpu,pmem,user,stat,comm --sort=-pmem | head -11
 ```
 
